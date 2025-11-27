@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSV to JSON Converter</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .container {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .row {
+            display: flex;
+            gap: 20px;
+        }
+        .column {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        textarea {
+            width: 100%;
+            height: 200px;
+            font-family: monospace;
+            padding: 10px;
+            box-sizing: border-box;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            resize: vertical;
+        }
+        button {
+            padding: 10px 20px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.3s;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        .file-input {
+            margin: 10px 0;
+        }
+        h3 {
+            margin: 0 0 8px 0;
+            color: #333;
+        }
+        .checkbox-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 10px 0;
+            padding: 10px;
+            border: 1px solid #eee;
+            border-radius: 4px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+        .checkbox-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>CSV to JSON Converter</h1>
+        
+        <div class="row">
+            <div class="column">
+                <h3>1. Upload or paste CSV</h3>
+                <div class="file-input">
+                    <input type="file" id="csvFile" accept=".csv">
+                </div>
+                <textarea id="csvContent" placeholder="Paste CSV content here or upload a file above..."></textarea>
+                
+                <h3>2. Select keys to keep</h3>
+                <div id="keyCheckboxes" class="checkbox-group">
+                    <!-- Keys will be populated here -->
+                </div>
+                
+                <button onclick="convertToJson()">Convert to JSON</button>
+            </div>
+            
+            <div class="column">
+                <h3>3. JSON Output</h3>
+                <textarea id="jsonOutput" readonly placeholder="JSON output will appear here..."></textarea>
+                <button onclick="downloadJson()" id="downloadBtn" disabled>Download JSON</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let jsonData = null;
+        let availableKeys = [];
+        
+        // Default keys from the example
+        const defaultKeys = [
+            "Title",
+            "Product Category",
+            "Type",
+            "Tags",
+            "Image Src",
+            "SEO Title",
+            "SEO Description",
+            "Color (product.metafields.shopify.color-pattern)",
+            "Fabric (product.metafields.shopify.fabric)",
+            "Size (product.metafields.shopify.size)",
+            "Target gender (product.metafields.shopify.target-gender)",
+            "Variant Image",
+            "Cost per item"
+        ];
+
+        // Handle file upload
+        document.getElementById('csvFile').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    document.getElementById('csvContent').value = e.target.result;
+                    // Extract headers when file is loaded
+                    extractHeaders(e.target.result);
+                };
+                reader.readAsText(file);
+            }
+        });
+
+        // Extract headers from CSV content
+        function extractHeaders(csvContent) {
+            const checkboxesDiv = document.getElementById('keyCheckboxes');
+            checkboxesDiv.innerHTML = ''; // Clear previous checkboxes
+            
+            // Get the first line to extract headers
+            const firstLine = csvContent.split('\n')[0];
+            if (!firstLine) return;
+            
+            // Get headers from first line
+            availableKeys = [];
+            const headers = firstLine.split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+            
+            // Create checkboxes for each header
+            headers.forEach(header => {
+                if (!header) return;
+                availableKeys.push(header);
+                
+                const checkboxDiv = document.createElement('div');
+                checkboxDiv.className = 'checkbox-item';
+                
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.id = `key-${header}`;
+                checkbox.value = header;
+                // Check if this header is in our default keys
+                checkbox.checked = defaultKeys.includes(header);
+                
+                const label = document.createElement('label');
+                label.htmlFor = `key-${header}`;
+                label.textContent = header;
+                
+                checkboxDiv.appendChild(checkbox);
+                checkboxDiv.appendChild(label);
+                checkboxesDiv.appendChild(checkboxDiv);
+            });
+        }
+
+        // Get selected keys from checkboxes
+        function getSelectedKeys() {
+            const checkboxes = document.querySelectorAll('#keyCheckboxes input[type="checkbox"]:checked');
+            return Array.from(checkboxes).map(checkbox => checkbox.value);
+        }
+
+        // Filter object to only include selected keys
+        function filterObject(obj, keysToKeep) {
+            return Object.keys(obj)
+                .filter(key => keysToKeep.includes(key))
+                .reduce((newObj, key) => {
+                    newObj[key] = obj[key];
+                    return newObj;
+                }, {});
+        }
+
+        function convertToJson() {
+            const csvContent = document.getElementById('csvContent').value.trim();
+            if (!csvContent) {
+                alert('Please enter or upload CSV content');
+                return;
+            }
+
+            const selectedKeys = getSelectedKeys();
+            if (selectedKeys.length === 0) {
+                alert('Please select at least one key to keep');
+                return;
+            }
+
+            Papa.parse(csvContent, {
+                header: true,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    // Filter the data to only include rows with non-empty Title and selected keys
+                    jsonData = results.data
+                        .filter(row => row.Title && row.Title.trim() !== '') // Skip rows with empty Title
+                        .map(row => filterObject(row, selectedKeys));
+                    
+                    // Show a message if all rows were filtered out
+                    if (jsonData.length === 0) {
+                        alert('No rows with a valid Title were found in the CSV.');
+                        document.getElementById('jsonOutput').value = '';
+                        document.getElementById('downloadBtn').disabled = true;
+                        return;
+                    }
+                    
+                    const prettyJson = JSON.stringify(jsonData, null, 2);
+                    document.getElementById('jsonOutput').value = prettyJson;
+                    document.getElementById('downloadBtn').disabled = false;
+                },
+                error: function(error) {
+                    alert('Error parsing CSV: ' + error.message);
+                }
+            });
+        }
+
+        function downloadJson() {
+            if (!jsonData || jsonData.length === 0) {
+                alert('No JSON data to download');
+                return;
+            }
+
+            const jsonString = JSON.stringify(jsonData, null, 2);
+            const blob = new Blob([jsonString], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'converted.json';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>
